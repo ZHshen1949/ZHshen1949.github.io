@@ -1,7 +1,7 @@
 ---
 title: MOS选型
 date: 2026-12-17 09:43:00
-updated: 2026-12-17 11:00:00
+updated: 2026-12-17 17:40:00
 tags:
   - 选型
   - MOSFET
@@ -32,7 +32,38 @@ permalink: 2026/12/17/MOS选型/
 | 角点 | 最苛刻工况（满充、回馈、低压大电流等） |
 | 并联 N_par | 一只扛不住就并多只，但布局要对称 |
 
-## 从系统侧定目标（不要从目录反推）
+## 公式从哪里来
+
+| 符号 | 含义 | 单位 |
+| --- | --- | --- |
+| V_work | max(母线, 满充, 回馈) | V |
+| L_stray | 功率环寄生电感 | H（常写成 nH） |
+| I_pulse | 开关时的电流变化幅度 | A |
+| t_r | 上升时间 | s（常写成 ns） |
+| V_overshoot | 寄生电感打出的尖峰 | V |
+| V_stress | 管子实际可能承受的电压 | V |
+| k_safety | 连续电流安全系数 | — |
+| N_par | 并联只数 | — |
+
+尖峰从 <code>v = L · di/dt</code> 来：
+
+<code>di/dt ≈ I_pulse / t_r</code>
+
+<code>V_overshoot = L_stray · I_pulse / t_r</code>
+
+<code>V_stress = V_work + V_overshoot</code>
+
+耐压下限取两项中更大者：一项是母线乘裕量，一项是应力再留 0.8 的使用比例：
+
+<code>V_ds,min = max(V_bus · 裕量, V_stress / 0.8)</code>
+
+热态电阻的温度必须用开尔文：
+
+<code>T(K) = t(°C) + 273.15</code>
+
+<code>R_DS(on)(T) = R_DS(on)(25°C) · (T / 300)^2.3</code>
+
+### 从系统侧定目标（不要从目录反推）
 
 - 最坏工作母线 <code>V_work = max(V_bus, V_full, V_regen)</code>
 - 相电流连续有效值 I_ph,rms、峰值 I_peak、短时过载
@@ -40,15 +71,9 @@ permalink: 2026/12/17/MOS选型/
 - 允许结温、封装偏好
 - 驱动电压、可接受的 Qg
 
-寄生尖峰：
+寄生尖峰的算法见上面的 <code>v = L · di/dt</code>。
 
-<code>di/dt ≈ I_pulse / t_r</code>
-
-<code>V_overshoot = L_stray · di/dt</code>
-
-<code>V_stress = V_work + V_overshoot</code>
-
-## 公式与符号
+### 耐压、电流、热态 Rdson 与打分
 
 **耐压档**
 
@@ -62,11 +87,7 @@ permalink: 2026/12/17/MOS选型/
 
 <code>I_d,pulse ≥ I_pulse × 1.2 / N_par</code>，其中 <code>I_pulse = max(I_peak, I_over · √2)</code>
 
-**温度下的 Rdson**（AN-9010CN 口径）
-
-<code>R_DS(on)(T) = R_DS(on)(25°C) · (T/300)^2.3</code>
-
-T 为开尔文。热态 Rdson 才进导通损耗。
+**温度下的 Rdson**（AN-9010CN 口径）：公式见上。T 为开尔文，热态 Rdson 才进导通损耗。
 
 **目录筛选**：封装允许，且 Vds、Id、Rdson 达标；可选厂家/型号过滤。目录筛选本身不算匹配分。
 
@@ -76,7 +97,7 @@ T 为开尔文。热态 Rdson 才进导通损耗。
 
 Vds 低于需求 → 总分强制 0。
 
-## 完整算例（示例）
+## 逐步代入（示例）
 
 **已知（示例）**
 
@@ -86,7 +107,11 @@ Vds 低于需求 → 总分强制 0。
 - 电流安全系数 k_safety = 1.5
 - 母线电压裕量按 1.2 做对照
 
-**第一步：过冲与应力**
+**第一步：先换单位，再算过冲与应力**
+
+<code>t_r = 50 ns = 50 × 10⁻⁹ s</code>
+
+<code>L_stray = 20 nH = 20 × 10⁻⁹ H</code>
 
 <code>di/dt ≈ 60 / 50×10⁻⁹ = 1.2×10⁹ A/s</code>
 
@@ -122,11 +147,20 @@ Vds 低于需求 → 总分强制 0。
 
 **第五步：Qg 对辅源**
 
-若 Qg = 80 nC，fsw=20 kHz，Nsw=6：
+若 Qg = 80 nC = 80 × 10⁻⁹ C，fsw = 20 kHz = 20000 Hz，Nsw = 6：
 
-<code>I_gate,avg = 6×80e-9×20e3 = 9.6 mA</code>
+<code>I_gate,avg = 6 × 80×10⁻⁹ × 20000 = 9.6×10⁻³ A = 9.6 mA</code>
+
+若把 nH 或 ns 忘了换成 10⁻⁹，结果会差很多个数量级，代入前先换单位。
 
 回到《DCDC电流需求》看 12V 平均是否仍可接受。
+
+## 结果怎么用
+
+- V_ds,min = 105 V：向上取标准档，常见到 150 V 一档去搜，再按满充与尖峰复核。
+- I_d,cont ≥ 45 A、I_d,pulse ≥ 72 A：作为目录筛选的电流下限，注意手册 Id 的测试条件。
+- R_hot ≈ 6.6 mΩ：拿去算导通损耗，回《散热评估》《硬件参数评估》迭代。
+- I_gate,avg = 9.6 mA：回《DCDC电流需求》核 12V 平均。
 
 ## 判定步骤
 
